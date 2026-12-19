@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>밤소리 수면 기록</title>
+<meta name="description" content="양압기를 쓰지 않는 밤의 코골이와 호흡 멈춤 의심 구간을 기록하는 수면 기록 앱">
+<meta name="theme-color" content="#0e1022">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/variable/pretendardvariable.min.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <h1>밤소리</h1>
+  <span id="syncState" class="muted"></span>
+</header>
+
+<main>
+  <!-- 녹음 -->
+  <section id="v-record" class="view">
+    <div id="idle">
+      <div class="hero">
+        <div class="moon" aria-hidden="true"></div>
+        <h2>오늘 밤 기록</h2>
+        <p class="muted">휴대폰을 머리맡 1m 안에 두고, 충전기를 꽂고, 화면을 켠 채로 두세요.</p>
+      </div>
+      <h3>오늘 밤 해당하는 것</h3>
+      <div id="factorPick" class="chips"></div>
+      <div class="row2">
+        <label>녹음 시작 대기
+          <select id="delay">
+            <option value="0">바로 시작</option>
+            <option value="600">10분 뒤</option>
+            <option value="1200" selected>20분 뒤</option>
+            <option value="1800">30분 뒤</option>
+          </select>
+        </label>
+        <button id="micTest" class="ghost" type="button">마이크 확인</button>
+      </div>
+      <div id="testMeter" class="meter" hidden><i></i><span></span></div>
+      <button id="startBtn" class="primary big" type="button">기록 시작</button>
+      <p id="startErr" class="err" hidden></p>
+    </div>
+
+    <div id="running" hidden>
+      <div class="clock" id="clock">--:--</div>
+      <div class="muted center" id="elapsed">기록 중</div>
+      <div class="meter live"><i id="liveBar"></i></div>
+      <div class="stats3">
+        <div><b id="liveSnore">0</b><span>코골이 감지</span></div>
+        <div><b id="liveApnea">0</b><span>호흡 멈춤 의심</span></div>
+        <div><b id="liveClips">0</b><span>저장된 녹음</span></div>
+      </div>
+      <p class="muted center" id="delayNote"></p>
+      <p class="warn" id="lockNote" hidden>이 기기는 화면 꺼짐 방지를 지원하지 않습니다. 화면 자동 잠금을 꺼 주세요.</p>
+      <div class="row2">
+        <button id="dimBtn" class="ghost" type="button">화면 어둡게</button>
+        <button id="stopBtn" class="stop" type="button"><span>길게 눌러 끝내기</span><i></i></button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 하룻밤 결과 -->
+  <section id="v-night" class="view" hidden></section>
+
+  <!-- 기록 목록 -->
+  <section id="v-history" class="view" hidden>
+    <h2>기록</h2>
+    <div id="list"></div>
+  </section>
+
+  <!-- 추이 -->
+  <section id="v-trends" class="view" hidden></section>
+
+  <!-- 설정 -->
+  <section id="v-setup" class="view" hidden>
+    <h2>설정</h2>
+
+    <div class="card">
+      <h3>감지 감도</h3>
+      <p class="muted">방이 시끄러워 잘못 잡히면 낮춤, 코골이를 놓치면 높임으로 바꾸세요.</p>
+      <div class="seg" id="sens">
+        <button type="button" data-v="low">낮음</button>
+        <button type="button" data-v="mid">보통</button>
+        <button type="button" data-v="high">높음</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>클라우드 동기화</h3>
+      <p class="muted">Firebase 프로젝트의 웹 앱 설정값을 붙여 넣으면 구글 계정으로 로그인해 여러 기기에서 기록을 볼 수 있습니다. 방법은 함께 드린 안내서(README)에 있습니다.</p>
+      <label for="fbCfg">Firebase 설정값</label>
+      <textarea id="fbCfg" rows="6" spellcheck="false" placeholder="const firebaseConfig = { apiKey: ..., projectId: ..., appId: ... }"></textarea>
+      <div class="row2">
+        <button id="fbSave" class="ghost" type="button">설정 저장</button>
+        <button id="fbLogin" class="primary" type="button" disabled>구글로 로그인</button>
+      </div>
+      <div class="row2">
+        <button id="syncBtn" class="ghost" type="button" disabled>지금 동기화</button>
+        <button id="fbLogout" class="ghost" type="button" hidden>로그아웃</button>
+      </div>
+      <p id="fbMsg" class="muted"></p>
+    </div>
+
+    <div class="card">
+      <h3>데이터 내려받기·불러오기</h3>
+      <p class="muted">기기를 바꾸거나 브라우저 데이터가 지워질 때를 대비해 백업 파일을 만들어 구글 드라이브나 iCloud 등에 보관하세요. 새 기기에서는 이 앱을 열고 '백업 불러오기'로 파일을 고르면 됩니다.</p>
+      <label class="check"><input type="checkbox" id="bkClips" checked> 녹음 파일도 포함</label>
+      <div class="row2">
+        <button id="expDown" class="primary" type="button">백업 파일 내려받기</button>
+        <button id="expShare" class="ghost" type="button" hidden>다른 앱으로 보내기</button>
+      </div>
+      <label class="file ghost">백업 불러오기<input id="impFile" type="file" accept=".bamsori,.json,application/json,application/octet-stream"></label>
+      <div class="row2"><button id="expCsv" class="ghost" type="button">CSV 표 내려받기 (엑셀용)</button></div>
+      <p id="bkInfo" class="muted"></p>
+      <p id="bkMsg" class="muted"></p>
+    </div>
+
+    <div class="card note">
+      <h3>꼭 읽어 주세요</h3>
+      <p>이 앱은 휴대폰 마이크로 소리만 듣고 추정합니다. 수면무호흡을 진단하지 못하며, 산소포화도나 호흡 기류를 재지 않습니다. '호흡 멈춤 의심'은 코골이가 이어지다 10초 이상 조용해진 뒤 큰 소리로 다시 시작한 경우를 센 것으로, 실제 무호흡이 아닐 수 있고 놓치는 경우도 많습니다.</p>
+      <p>낮 졸림이 심하거나, 자다가 숨이 막혀 깨거나, 가족이 숨 멈춤을 목격했다면 수면 전문의와 상담하세요. 양압기 사용 여부와 설정은 반드시 담당 의사와 상의해 정하세요.</p>
+    </div>
+  </section>
+</main>
+
+<nav class="tabs" aria-label="화면 이동">
+  <a href="#record" data-v="record">녹음</a>
+  <a href="#history" data-v="history">기록</a>
+  <a href="#trends" data-v="trends">추이</a>
+  <a href="#setup" data-v="setup">설정</a>
+</nav>
+
+<div id="dim" hidden><div id="dimClock"></div><p>화면을 누르면 돌아옵니다</p></div>
+<div id="toast" role="status" hidden></div>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>
