@@ -1,5 +1,5 @@
 import { SENS, BUCKET, summarize } from './detector.js';
-import { Recorder } from './recorder.js';
+import { Recorder, wav } from './recorder.js';
 import * as cloud from './sync.js';
 
 const $ = id => document.getElementById(id);
@@ -7,7 +7,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 
 const FACTORS = [
   ['cpap', '양압기 사용'], ['alcohol', '음주'], ['lateMeal', '늦은 식사'], ['tired', '많이 피곤함'],
-  ['nasal', '코막힘·감기'], ['meds', '수면제·감기약'], ['side', '옆으로 누워 잠'], ['exercise', '운동함'], ['caffeine', '오후 카페인'],
+  ['nasal', '코막힘·감기'], ['meds', '수면제·감기약'], ['side', '옆으로 누워 잠'], ['exercise', '운동함'], ['caffeine', '오후 카페인'], ['nap', '낮잠'],
 ];
 const MOODS = ['매우 나쁨', '나쁨', '보통', '좋음', '매우 좋음'];
 const COLORS = { 1: '#8f9bff', 2: '#ffb35c', 3: '#ff5a5f' };
@@ -264,6 +264,28 @@ async function recoverActive() {
 }
 
 /* ---------- 하룻밤 결과 ---------- */
+// 녹음을 들을 때 소리를 키운다. 가장 큰 부분(튀는 소리 0.2%는 빼고)이 충분히 크게 들리도록 맞추고,
+// 찢어지지 않게 부드럽게 누른다. 저장된 원본은 그대로 둔다.
+async function louder(blob) {
+  try {
+    const buf = await blob.arrayBuffer();
+    const v = new DataView(buf);
+    if (v.getUint32(0, false) !== 0x52494646 || v.getUint16(34, true) !== 16) return blob;
+    const rate = v.getUint32(24, true);
+    const pcm = new Int16Array(buf, 44, (buf.byteLength - 44) >> 1);
+    const hist = new Uint32Array(1024);
+    for (let i = 0; i < pcm.length; i++) hist[Math.abs(pcm[i]) >> 5]++;
+    let left = Math.ceil(pcm.length * 0.002), b = 1023;
+    while (b > 0 && (left -= hist[b]) > 0) b--;
+    const peak = Math.max((b + 1) * 32, 64);
+    const gain = Math.min(0.9 * 32767 / peak, 40);
+    if (gain <= 1.2) return blob;
+    const out = new Int16Array(pcm.length);
+    for (let i = 0; i < pcm.length; i++) out[i] = Math.tanh(pcm[i] / 32767 * gain) * 32000;
+    return wav(out, rate);
+  } catch { return blob; }
+}
+
 let player = null, tlObs = null;
 
 async function renderNight(id) {
@@ -335,7 +357,7 @@ async function renderNight(id) {
     try {
       const row = await db.get('clips', b.dataset.clip);
       let src;
-      if (row?.blob) src = URL.createObjectURL(row.blob);
+      if (row?.blob) src = URL.createObjectURL(await louder(row.blob));
       else if (cloud.ready() && cloud.user()) src = await cloud.clipUrl(b.dataset.clip);
       else { toast('이 기기에 녹음 파일이 없습니다. 로그인하면 클라우드에서 들을 수 있습니다.'); return; }
       const a = new Audio(src);
