@@ -179,6 +179,10 @@ async function startRec() {
   ls.set('active', night.id);
   await getLock();
   $('idle').hidden = true; $('running').hidden = false;
+  // 웹앱은 밝기·자동 잠금 설정을 바꿀 수 없어, 화면을 검게 덮고 꺼짐 방지를 요청한다
+  $('dimMsg').textContent = lock ? '기록 중 · 화면을 누르면 돌아옵니다' : "기록 중 · 자동 잠금을 '안 함'으로 해 주세요 · 화면을 누르면 돌아옵니다";
+  $('dimClock').textContent = hm(new Date());
+  $('dim').hidden = false;
   let n = 0;
   timer = setInterval(() => {
     const d = rec.det;

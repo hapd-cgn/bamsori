@@ -63,7 +63,7 @@ button:focus-visible,a:focus-visible,select:focus-visible,.chip:focus-visible{ou
 
 #dim{position:fixed;inset:0;background:#000;z-index:50;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#3a3a4a}
 #dimClock{font-size:64px;font-weight:200;font-variant-numeric:tabular-nums}
-#dim p{font-size:13px}
+#dim p{font-size:13px;text-align:center;padding:0 24px}
 
 .tabs{position:fixed;left:0;right:0;bottom:0;display:grid;grid-template-columns:repeat(4,1fr);background:#0b0d1cf2;border-top:1px solid var(--line);
   padding-bottom:env(safe-area-inset-bottom);z-index:20;backdrop-filter:blur(10px)}
