@@ -145,3 +145,12 @@ button:focus-visible,a:focus-visible,select:focus-visible,.chip:focus-visible{ou
 .hkbox code{background:var(--bg);padding:1px 6px;border-radius:6px;font-size:14px}
 .ecg{list-style:none;padding:0;margin:4px 0}
 .ecg li{padding:8px 0;border-bottom:1px solid var(--line)}
+.today h3{margin-top:0;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.lv{font-size:14px;border-radius:8px;padding:4px 10px;font-weight:800;color:#14121f}
+.lv0{background:var(--cpap)}.lv1{background:var(--loud)}.lv2{background:var(--epic)}
+.ttable{width:100%;border-collapse:collapse;font-size:15px;margin:6px 0 10px}
+.ttable td,.ttable th{padding:8px 4px;border-bottom:1px solid var(--line);text-align:right}
+.ttable td:first-child,.ttable th:first-child{text-align:left}
+.ttable th{font-size:13px;color:var(--muted);font-weight:600}
+.tips{margin:6px 0;padding-left:1.2em}
+.tips li{margin:4px 0}

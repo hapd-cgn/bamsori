@@ -147,6 +147,8 @@ export function dailyMetrics(d) {
   const days = {};
   const get = k => (days[k] ??= {});
   for (const [c, name] of Object.entries(DAY_SUM)) for (const [s, , v] of d[c]) { const o = get(dayKey(s)); o[name] = (o[name] || 0) + v; }
+  // 그날 마지막 운동이 끝난 시각(늦은 운동 알림용)
+  for (const [s, e, v] of d.X) if (v > 0) { const o = get(dayKey(s)); o.exEnd = Math.max(o.exEnd || 0, e); }
   for (const [c, name] of Object.entries(DAY_AVG)) {
     const acc = {};
     for (const [s, , v] of d[c]) { const a = (acc[dayKey(s)] ??= [0, 0]); a[0] += v; a[1]++; }

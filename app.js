@@ -2,6 +2,7 @@ import { SENS, BUCKET, summarize } from './detector.js';
 import { Recorder, wav } from './recorder.js';
 import * as cloud from './sync.js';
 import { parseHealth, matchNights, STAGE_LABEL, dailyMetrics, nightDay, mergeDay } from './health.js';
+import { todayKey, evaluate, tips, LEVEL } from './condition.js';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -541,7 +542,7 @@ async function renderList() {
 }
 
 /* ---------- 애플 건강 가져오기 ---------- */
-async function importHealth(text) {
+async function importHealth(text, out = 'hkMsg') {
   const d = parseHealth(text);
   const lines = String(text || '').split(/\r?\n/).filter(l => l.trim());
   const sLine = lines.find(l => /^\s*S\s*\|/i.test(l));
@@ -561,22 +562,104 @@ async function importHealth(text) {
   } else if (sLine) msg.push(`수면 줄은 있지만 읽지 못했습니다. 예: "${sLine.slice(0, 80)}"`);
   else msg.push('수면 데이터(S로 시작하는 줄)는 없습니다.');
 
-  // 낮 데이터: 같은 날 밤 기록에 붙인다
+  // 낮 데이터: 날마다 저장하고, 같은 날 밤 기록에도 붙인다
   const days = dailyMetrics(d);
   let dayHits = 0;
   if (Object.keys(days).length) {
+    saveDays(days);
+    msg.push(`낮 데이터 ${Object.keys(days).length}일 치를 저장했습니다.`);
     for (const n of nights) {
       const add = days[nightDay(n)];
       if (add) { n.day = mergeDay(n.day, add); dayHits++; changed.add(n); }
     }
-    msg.push(dayHits ? `밤 기록 ${dayHits}개에 그날 낮 데이터를 붙였습니다.` : '낮 데이터와 같은 날짜의 녹음 기록이 없습니다.');
+    if (dayHits) msg.push(`밤 기록 ${dayHits}개에 그날 낮 데이터를 붙였습니다.`);
   }
 
   for (const n of changed) await touch(n);
 
-  $('hkMsg').textContent = msg.join(' ') + ' ' + counts;
-  $('hkPaste').hidden = changed.size > 0;
+  $(out).textContent = msg.join(' ') + ' ' + counts;
+  if (out === 'hkMsg') $('hkPaste').hidden = changed.size > 0 || Object.keys(days).length > 0;
   renderList();
+  renderToday();
+}
+
+/* ---------- 날마다의 낮 데이터와 '오늘 몸 상태' ---------- */
+const loadDays = () => ls.get('days', {});
+function saveDays(add) {
+  const all = loadDays();
+  for (const [k, v] of Object.entries(add)) all[k] = mergeDay(all[k], v);
+  const cut = todayKey(Date.now() - 180 * 86400e3);
+  for (const k of Object.keys(all)) if (k < cut) delete all[k];
+  ls.set('days', all);
+}
+
+$('todayBtn').addEventListener('click', async () => {
+  $('todayMsg').textContent = '';
+  let text = '';
+  try { text = await navigator.clipboard.readText(); } catch {}
+  if (!text) { $('todayMsg').textContent = '클립보드를 읽지 못했습니다. 단축어를 실행한 뒤 다시 누르거나, 기록 탭의 붙여 넣기 칸을 이용해 주세요.'; return; }
+  importHealth(text, 'todayMsg');
+});
+
+async function renderToday() {
+  autoFactors();
+  const days = loadDays();
+  const key = todayKey();
+  const ev = evaluate(days, key);
+  const box = $('todayBody');
+  if (!ev) {
+    box.innerHTML = `<h3>오늘 몸 상태</h3><p class="muted">오늘 낮 데이터가 아직 없습니다. 자기 전에 단축어 '밤소리 건강'을 실행하고 아래 버튼을 누르세요.</p>`;
+    return;
+  }
+  const { t, b } = ev;
+  const row = (label, now, base, fmt, better) => {
+    if (now == null) return '';
+    const d = base != null ? now - base : null;
+    const cls = d == null || Math.abs(d) < 1e-9 ? '' : (better === 'low' ? d > 0 : d < 0) ? 'up' : 'down';
+    return `<tr><td>${label}</td><td>${fmt(now)}</td><td class="muted">${base != null ? fmt(base) : '–'}</td><td class="${cls}">${d == null ? '' : (d > 0 ? '+' : '') + fmt(d)}</td></tr>`;
+  };
+  const n0 = v => Math.round(v).toLocaleString('ko-KR');
+  const n1 = v => (Math.round(v * 10) / 10).toString();
+  // 내 기록으로 본 지친 날과 아닌 날의 코골이 점수(양압기 안 쓴 밤)
+  const nights = (await visible()).filter(n => !n.factors?.cpap && n.durSec - n.delaySec >= 1800);
+  const tired = [], ok = [];
+  for (const n of nights) {
+    const e = evaluate(days, nightDay(n));
+    if (e?.level == null) continue;
+    (e.level >= 1 ? tired : ok).push(summarize(n).score);
+  }
+  const mine = tired.length >= 2 && ok.length >= 2
+    ? `<p>내 기록: 지친 날 밤의 평균 코골이 점수 <b>${Math.round(avg(tired))}</b> (${tired.length}밤), 그렇지 않은 날 <b>${Math.round(avg(ok))}</b> (${ok.length}밤). 양압기를 쓰지 않은 밤 기준입니다.</p>`
+    : '';
+  const tp = tips(ev, true);
+  box.innerHTML = `
+    <h3>오늘 몸 상태 ${ev.level != null ? `<span class="lv lv${ev.level}">${LEVEL[ev.level]}</span>` : ''}</h3>
+    ${ev.level == null ? `<p class="muted">평소값을 계산하려면 안정 시 심박수나 심박 변이가 5일 이상 쌓여야 합니다. (지금 ${Math.max(b.rhrN, b.hrvN)}일)</p>` : ''}
+    ${ev.signs.length ? `<p>${ev.signs.map(esc).join(', ')}.</p>` : ''}
+    <div class="scroll"><table class="ttable"><thead><tr><th>항목</th><th>오늘</th><th>평소</th><th>차이</th></tr></thead><tbody>
+      ${row('안정 시 심박수', t.rhr, b.rhr, n0, 'low')}
+      ${row('심박 변이(ms)', t.hrv, b.hrv, n1, 'high')}
+      ${row('걸음 수', t.steps, b.steps, n0, '')}
+      ${row('운동 시간(분)', t.exMin, b.exMin, n0, '')}
+    </tbody></table></div>
+    ${tp.length ? `<ul class="tips">${tp.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+    ${mine}
+    ${autoNote}
+    <p class="muted">평소값은 최근 4주의 중간값입니다. 이 표시는 이 앱이 정한 기준에 따른 참고용이며 건강 상태를 진단하지 않습니다.</p>`;
+}
+
+// 하루 한 번, 건강 데이터로 '운동함'과 '많이 피곤함'을 미리 체크해 둔다(직접 바꿀 수 있다)
+let autoNote = '';
+function autoFactors() {
+  const key = todayKey();
+  const ev = evaluate(loadDays(), key);
+  if (!ev || ls.get('autoDay', '') === key) return;
+  if (ev.t.exMin != null) picked.exercise = ev.t.exMin >= 30;
+  if (ev.level != null) picked.tired = ev.level >= 1;
+  ls.set('factors', picked);
+  ls.set('autoDay', key);
+  renderPick();
+  autoNote = '<p class="muted">아래 \'운동함\'과 \'많이 피곤함\'은 건강 데이터로 미리 체크해 두었습니다. 다르면 눌러서 바꾸세요.</p>';
 }
 $('hkBtn').addEventListener('click', async () => {
   $('hkMsg').textContent = '';
@@ -734,7 +817,7 @@ async function makeBackup(withClips) {
   const nights = await visible();
   const day = new Date().toLocaleDateString('sv');
   if (!withClips) {
-    const blob = new Blob([JSON.stringify({ app: 'bamsori', v: 1, nights })], { type: 'application/json' });
+    const blob = new Blob([JSON.stringify({ app: 'bamsori', v: 1, nights, days: loadDays() })], { type: 'application/json' });
     return new File([blob], `bamsori-backup-${day}.json`, { type: 'application/json' });
   }
   const clips = [], parts = [];
@@ -748,7 +831,7 @@ async function makeBackup(withClips) {
       off += row.blob.size;
     }
   }
-  const head = new TextEncoder().encode(JSON.stringify({ app: 'bamsori', v: 2, created: Date.now(), nights, clips }));
+  const head = new TextEncoder().encode(JSON.stringify({ app: 'bamsori', v: 2, created: Date.now(), nights, clips, days: loadDays() }));
   const len = new Uint8Array(4);
   new DataView(len.buffer).setUint32(0, head.length, true);
   return new File([MAGIC, len, head, ...parts], `bamsori-backup-${day}.bamsori`, { type: 'application/octet-stream' });
@@ -817,6 +900,7 @@ $('impFile').addEventListener('change', async e => {
     }
     if (data?.app !== 'bamsori' || !Array.isArray(data.nights)) throw new Error('밤소리 백업 파일이 아닙니다');
     const k = await restoreNights(data.nights);
+    if (data.days && typeof data.days === 'object') { saveDays(data.days); renderToday(); }
     let c = 0;
     const list = isPack ? data.clips || [] : [];
     for (const x of list) {
@@ -870,5 +954,12 @@ $('expCsv').addEventListener('click', async () => {
   if (cfg) startCloud(cfg).catch(e => { $('syncState').textContent = '클라우드 연결 실패'; $('fbMsg').textContent = e.message; });
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
   keepData();
+  {
+    const seed = {};
+    for (const n of await visible()) if (n.day) seed[nightDay(n)] = n.day;
+    const have = loadDays();
+    if (Object.keys(seed).some(k => !have[k])) saveDays(seed);
+  }
+  renderToday();
   route();
 })();
