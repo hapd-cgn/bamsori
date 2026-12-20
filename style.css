@@ -136,3 +136,10 @@ button:focus-visible,a:focus-visible,select:focus-visible,.chip:focus-visible{ou
 .seg button[aria-pressed=true]{background:var(--ink);color:var(--bg);font-weight:800}
 .check{display:flex;align-items:center;gap:10px;min-height:44px;color:var(--ink);font-size:16px}
 .check input{width:22px;height:22px;accent-color:var(--accent)}
+.chart.hk{height:120px}
+.hkbox{margin:4px 0 8px}
+.hkbox details{margin-top:8px}
+.hkbox summary{cursor:pointer;min-height:44px;display:flex;align-items:center;color:var(--muted)}
+.hkbox ol{padding-left:1.3em;margin:6px 0}
+.hkbox li{margin:6px 0}
+.hkbox code{background:var(--bg);padding:1px 6px;border-radius:6px;font-size:14px}

@@ -86,6 +86,7 @@ export async function syncAll(db, progress = () => {}) {
     const doc = { ...n };
     doc.buckets = JSON.stringify(n.buckets || []);   // Firestore는 배열 안 배열을 못 담는다
     doc.apneas = JSON.stringify(n.apneas || []);
+    if (n.health) doc.health = JSON.stringify(n.health);
     await col().doc(n.id).set(doc);
     await db.put('nights', n);
   }
@@ -96,6 +97,7 @@ export async function syncAll(db, progress = () => {}) {
     if (l && l.updatedAt >= r.updatedAt) continue;
     progress(`받는 중: ${++down}`);
     const n = { ...r, buckets: JSON.parse(r.buckets || '[]'), apneas: JSON.parse(r.apneas || '[]') };
+    if (typeof r.health === 'string') n.health = JSON.parse(r.health);
     for (const c of n.clips || []) c.remote = true;
     await db.put('nights', n);
   }

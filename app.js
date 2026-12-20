@@ -1,6 +1,7 @@
 import { SENS, BUCKET, summarize } from './detector.js';
 import { Recorder, wav } from './recorder.js';
 import * as cloud from './sync.js';
+import { parseHealth, matchNights, STAGE_LABEL } from './health.js';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -325,6 +326,8 @@ async function renderNight(id) {
     <canvas id="tl" class="chart" role="img" aria-label="시간대별 소리 크기와 코골이, 호흡 멈춤 의심 위치"></canvas>
     <div class="keys"><span style="--k:#3a3f6b">기타 소리</span><span style="--k:${COLORS[1]}">조용한 코골이</span><span style="--k:${COLORS[2]}">큰 코골이</span><span style="--k:${COLORS[3]}">매우 큰 코골이</span><span style="--k:var(--apnea)">호흡 멈춤 의심</span></div>
 
+    ${healthHtml(n)}
+
     <h3>녹음 다시 듣기 <span class="muted">(${n.clips.length})</span></h3>
     ${n.clips.length ? `<ul class="clips">${n.clips.slice().sort((a, b) => a.t - b.t).map(c => `
       <li><span class="tag ${c.kind}">${c.kind === 'apnea' ? '멈춤 의심' : '코골이'}</span>
@@ -347,7 +350,9 @@ async function renderNight(id) {
   drawTimeline($('tl'), n);
   tlObs?.disconnect();
   const cv = $('tl');
-  tlObs = new ResizeObserver(() => drawTimeline(cv, n));
+  const hk = $('hk');
+  if (hk) drawHealth(hk, n);
+  tlObs = new ResizeObserver(() => { drawTimeline(cv, n); if (hk) drawHealth(hk, n); });
   tlObs.observe(cv);
 
   box.querySelector('.clips')?.addEventListener('click', async e => {
@@ -395,6 +400,70 @@ async function renderNight(id) {
     toast('삭제했습니다');
     location.hash = 'history';
   });
+}
+
+const STAGE_COLOR = { awake: '#f1f1fb', rem: '#5cd6c8', core: '#8f9bff', asleep: '#8f9bff', deep: '#5a4fd1' };
+const STAGE_ROW = { awake: 0, rem: 1, core: 2, asleep: 2, deep: 3 };
+const mm = m => (m >= 60 ? `${Math.floor(m / 60)}시간 ${m % 60}분` : `${m}분`);
+
+function healthHtml(n) {
+  const h = n.health;
+  if (!h) return '';
+  const f = (label, val) => `<div><b>${val}</b><span>${label}</span></div>`;
+  const items = [
+    f('실제 수면', mm(h.asleep)),
+    f('깨어 있던 시간', mm(h.awake)),
+    h.deep || h.rem || h.core ? f('깊은 수면', mm(h.deep)) : '',
+    h.deep || h.rem || h.core ? f('렘수면', mm(h.rem)) : '',
+    h.spo2 ? f('혈중 산소 평균', h.spo2.avg + '%') : '',
+    h.spo2 ? `<div class="${h.spo2.min < 90 ? 'ap' : ''}"><b>${h.spo2.min}%</b><span>혈중 산소 최저${h.spo2.low ? ` (90% 미만 ${h.spo2.low}회)` : ''}</span></div>` : '',
+    h.resp !== null ? f('호흡수 (회/분)', h.resp) : '',
+    h.hr ? f('수면 중 심박 평균', h.hr.avg) : '',
+    h.bd !== null ? f('호흡 방해', h.bd) : '',
+  ].join('');
+  return `
+    <h3>애플 건강 데이터</h3>
+    <div class="facts">${items}</div>
+    <canvas id="hk" class="chart hk" role="img" aria-label="수면 단계와 혈중 산소"></canvas>
+    <div class="keys"><span style="--k:${STAGE_COLOR.awake}">깸</span><span style="--k:${STAGE_COLOR.rem}">렘</span><span style="--k:${STAGE_COLOR.core}">코어</span><span style="--k:${STAGE_COLOR.deep}">깊은 수면</span>${h.spo2 ? '<span style="--k:#cfd3ff">혈중 산소</span><span style="--k:#ff5a5f">90% 미만</span>' : ''}<span style="--k:var(--apnea)">호흡 멈춤 의심</span></div>
+    <p class="muted">애플 건강의 측정값입니다. 위의 소리 그래프와 같은 시간축입니다.</p>`;
+}
+
+function drawHealth(cv, n) {
+  const h = n.health, w = cv.clientWidth, H = cv.clientHeight;
+  if (!w || !h) return;
+  const dpr = devicePixelRatio || 1;
+  cv.width = w * dpr; cv.height = H * dpr;
+  const g = cv.getContext('2d');
+  g.scale(dpr, dpr);
+  g.clearRect(0, 0, w, H);
+  const total = Math.max(n.durSec, 60);
+  const x = ms => Math.max(0, Math.min(w, ((ms - n.startedAt) / 1000 / total) * w));
+  const sp = !!h.spo2;
+  const rowH = 12, top = 4, sTop = top + 4 * rowH + 14, sBot = H - 6;
+  // 호흡 멈춤 의심 위치
+  g.fillStyle = '#e24bff33';
+  for (const [s, gap] of n.apneas) g.fillRect(x(n.startedAt + s * 1000), 0, Math.max(2, x(n.startedAt + (s + gap) * 1000) - x(n.startedAt + s * 1000)), H);
+  // 수면 단계
+  for (const [s, e, st] of h.runs) {
+    if (!(st in STAGE_ROW)) continue;
+    const a = x(s), b = x(e);
+    if (b <= a) continue;
+    g.fillStyle = STAGE_COLOR[st];
+    g.fillRect(a, top + STAGE_ROW[st] * rowH, Math.max(1, b - a), rowH - 2);
+  }
+  if (!sp) return;
+  // 혈중 산소 85~100%
+  const y = v => sBot - ((Math.max(85, Math.min(100, v)) - 85) / 15) * (sBot - sTop);
+  g.fillStyle = '#2a2e52';
+  g.fillRect(0, y(90), w, 1);
+  g.fillStyle = '#a4a9cf'; g.font = '11px "Pretendard Variable", sans-serif';
+  g.fillText('90%', 2, y(90) - 3);
+  for (const [t, v] of h.spo2.pts) {
+    if (t < n.startedAt || t > n.endedAt) continue;
+    g.fillStyle = v < 90 ? '#ff5a5f' : '#cfd3ff';
+    g.beginPath(); g.arc(x(t), y(v), 2.5, 0, 7); g.fill();
+  }
 }
 
 function drawTimeline(cv, n) {
@@ -449,6 +518,31 @@ async function renderList() {
     </a>`;
   }).join('') : '<p class="empty">아직 기록이 없습니다. 오늘 밤 녹음 탭에서 기록을 시작해 보세요.</p>';
 }
+
+/* ---------- 애플 건강 가져오기 ---------- */
+async function importHealth(text) {
+  const d = parseHealth(text);
+  if (!d.S.length) {
+    $('hkMsg').textContent = '수면 데이터를 찾지 못했습니다. 단축어를 실행한 뒤 다시 눌러 주세요. 계속 안 되면 아래 칸에 붙여 넣어 보세요.';
+    $('hkPaste').hidden = false;
+    return;
+  }
+  const { done, missed } = matchNights(d, await visible());
+  for (const { night, health } of done) { night.health = health; await touch(night); }
+  $('hkMsg').textContent = done.length
+    ? `${done.map(x => dayLabel(x.night.startedAt)).join(', ')} 기록에 건강 데이터를 붙였습니다.` + (missed.length ? ` 녹음 기록이 없는 밤 ${missed.length}개는 건너뛰었습니다.` : '')
+    : '건강 데이터와 시간이 겹치는 녹음 기록이 없습니다.';
+  $('hkPaste').hidden = true;
+  renderList();
+}
+$('hkBtn').addEventListener('click', async () => {
+  $('hkMsg').textContent = '';
+  let text = '';
+  try { text = await navigator.clipboard.readText(); } catch {}
+  if (!text) { $('hkPaste').hidden = false; $('hkMsg').textContent = '클립보드를 읽지 못했습니다. 아래 칸을 길게 눌러 붙여 넣어 주세요.'; return; }
+  importHealth(text);
+});
+$('hkGo').addEventListener('click', () => importHealth($('hkText').value));
 
 /* ---------- 추이 ---------- */
 const avg = a => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : null);
@@ -686,12 +780,13 @@ async function showStorage() {
 
 $('expCsv').addEventListener('click', async () => {
   const ns = await visible();
-  const head = ['날짜', '시작', '끝', '분석 시간(시간)', '코골이 점수', '코골이(분)', '코골이 비율(%)', '조용함(분)', '큼(분)', '매우 큼(분)', '호흡 멈춤 의심(회)', '시간당 멈춤 의심', '가장 긴 멈춤(초)', ...FACTORS.map(f => f[1]), '아침 컨디션', '메모'];
+  const head = ['날짜', '시작', '끝', '분석 시간(시간)', '코골이 점수', '코골이(분)', '코골이 비율(%)', '조용함(분)', '큼(분)', '매우 큼(분)', '호흡 멈춤 의심(회)', '시간당 멈춤 의심', '가장 긴 멈춤(초)', ...FACTORS.map(f => f[1]), '아침 컨디션', '메모', '실제 수면(분)', '깊은 수면(분)', '렘수면(분)', '혈중 산소 평균(%)', '혈중 산소 최저(%)', '호흡수', '수면 중 심박', '호흡 방해'];
   const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
   const lines = ns.map(n => {
     const s = summarize(n), a = new Date(n.startedAt), b = new Date(n.endedAt);
     return [a.toLocaleDateString('sv'), hm(a), hm(b), s.hrs.toFixed(2), s.score, s.snoreMin, s.pct.toFixed(0), s.q, s.l, s.e, s.ap, s.apH.toFixed(1), Math.round(s.apMax),
-      ...FACTORS.map(([k]) => (n.factors?.[k] ? 'O' : '')), n.morning ? MOODS[n.morning - 1] : '', n.note].map(q).join(',');
+      ...FACTORS.map(([k]) => (n.factors?.[k] ? 'O' : '')), n.morning ? MOODS[n.morning - 1] : '', n.note,
+      ...(n.health ? [n.health.asleep, n.health.deep, n.health.rem, n.health.spo2?.avg, n.health.spo2?.min, n.health.resp, n.health.hr?.avg, n.health.bd] : ['', '', '', '', '', '', '', ''])].map(q).join(',');
   });
   download(`bamsori-${new Date().toLocaleDateString('sv')}.csv`, '\ufeff' + [head.map(q).join(','), ...lines].join('\n'), 'text/csv');
 });

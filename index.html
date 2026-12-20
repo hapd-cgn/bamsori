@@ -71,6 +71,28 @@
   <!-- 기록 목록 -->
   <section id="v-history" class="view" hidden>
     <h2>기록</h2>
+    <div class="card hkbox">
+      <button id="hkBtn" class="ghost" type="button">애플 건강 데이터 가져오기</button>
+      <p id="hkMsg" class="muted"></p>
+      <div id="hkPaste" hidden>
+        <textarea id="hkText" rows="4" spellcheck="false" placeholder="단축어가 복사한 내용을 여기에 붙여 넣으세요"></textarea>
+        <div class="row2"><button id="hkGo" class="primary" type="button">가져오기</button></div>
+      </div>
+      <details>
+        <summary>단축어 만드는 법</summary>
+        <p>아이폰 '단축어' 앱에서 한 번만 만들어 두면 됩니다. 메뉴 이름은 iOS 버전에 따라 조금 다를 수 있습니다.</p>
+        <ol>
+          <li>단축어 앱에서 <b>+</b>를 눌러 새 단축어를 만들고 이름을 '밤소리 건강'으로 합니다.</li>
+          <li>동작 <b>건강 샘플 찾기</b>를 추가하고, 종류를 <b>수면 분석</b>으로, 조건을 '시작 날짜가 <b>지난 1일</b> 이내'로 합니다. 처음 실행할 때 건강 데이터 접근을 허용해 주세요.</li>
+          <li><b>각 항목 반복</b>을 추가합니다(입력: 건강 샘플).</li>
+          <li>반복 안에 <b>텍스트</b>를 넣고 <code>S|값|시작 날짜|종료 날짜</code> 모양으로 만듭니다. '값', '시작 날짜', '종료 날짜'는 '반복 항목' 변수를 눌러 고르고, 날짜 변수는 다시 눌러 날짜 형식을 <b>ISO 8601</b>로 바꿉니다.</li>
+          <li>그 아래(반복 안)에 <b>변수에 추가</b>를 넣고 변수 이름을 '건강'으로 합니다.</li>
+          <li>있으면 같은 방법으로 2~5번을 반복합니다. 종류와 맨 앞 글자만 바꿉니다: 혈중 산소 <code>O</code>, 호흡수 <code>R</code>, 심박수 <code>H</code>, 호흡 방해 <code>B</code>. 애플워치가 없으면 이 단계는 건너뛰세요.</li>
+          <li>맨 끝에 <b>텍스트 결합</b>(변수 '건강', 구분: 새로운 줄)과 <b>클립보드에 복사</b>를 넣습니다.</li>
+          <li>아침에 단축어를 실행한 뒤 이 앱에서 '애플 건강 데이터 가져오기'를 누르면, 시간이 겹치는 녹음 기록에 붙습니다. 단축어 앱의 '자동화' 탭에서 매일 아침 시각이나 알람 끔에 맞춰 자동 실행되게 할 수도 있습니다.</li>
+        </ol>
+      </details>
+    </div>
     <div id="list"></div>
   </section>
 
