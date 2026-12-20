@@ -4,6 +4,10 @@ import * as cloud from './sync.js';
 import { parseHealth, matchNights, STAGE_LABEL, dailyMetrics, nightDay, mergeDay } from './health.js';
 import { todayKey, evaluate, tips, LEVEL } from './condition.js';
 
+// 아이폰은 viewport 설정만으로는 두 손가락 확대를 막지 않으므로 제스처를 직접 막는다
+for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(ev, e => e.preventDefault());
+document.addEventListener('touchmove', e => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
+
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
