@@ -1,5 +1,5 @@
 // 앱 화면을 저장해 두어 인터넷이 없어도 열리게 한다
-const CACHE = 'bamsori-v8';
+const CACHE = 'bamsori-v9';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'detector.js', 'recorder.js', 'sync.js', 'worklet.js', 'health.js', 'condition.js', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())));

@@ -578,7 +578,6 @@ async function importHealth(text, out = 'hkMsg') {
   for (const n of changed) await touch(n);
 
   $(out).textContent = msg.join(' ') + ' ' + counts;
-  if (out === 'hkMsg') $('hkPaste').hidden = changed.size > 0 || Object.keys(days).length > 0;
   renderList();
   renderToday();
 }
@@ -661,13 +660,6 @@ function autoFactors() {
   renderPick();
   autoNote = '<p class="muted">아래 \'운동함\'과 \'많이 피곤함\'은 건강 데이터로 미리 체크해 두었습니다. 다르면 눌러서 바꾸세요.</p>';
 }
-$('hkBtn').addEventListener('click', async () => {
-  $('hkMsg').textContent = '';
-  let text = '';
-  try { text = await navigator.clipboard.readText(); } catch {}
-  if (!text) { $('hkPaste').hidden = false; $('hkMsg').textContent = '클립보드를 읽지 못했습니다. 아래 칸을 길게 눌러 붙여 넣어 주세요.'; return; }
-  importHealth(text);
-});
 $('hkGo').addEventListener('click', () => importHealth($('hkText').value));
 
 /* ---------- 추이 ---------- */
