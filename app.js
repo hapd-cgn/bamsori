@@ -522,8 +522,13 @@ async function renderList() {
 /* ---------- 애플 건강 가져오기 ---------- */
 async function importHealth(text) {
   const d = parseHealth(text);
+  const lines = String(text || '').split(/\r?\n/).filter(l => l.trim());
+  const sLine = lines.find(l => /^\s*S\s*\|/i.test(l));
+  const counts = `읽은 줄: 수면 ${d.S.length}, 혈중 산소 ${d.O.length}, 호흡수 ${d.R.length}, 심박수 ${d.H.length}, 호흡 방해 ${d.B.length} (전체 ${lines.length}줄)`;
   if (!d.S.length) {
-    $('hkMsg').textContent = '수면 데이터를 찾지 못했습니다. 단축어를 실행한 뒤 다시 눌러 주세요. 계속 안 되면 아래 칸에 붙여 넣어 보세요.';
+    $('hkMsg').textContent = (sLine
+      ? `수면 줄은 있지만 읽지 못했습니다. 예: "${sLine.slice(0, 80)}" `
+      : '수면 데이터(S로 시작하는 줄)가 없습니다. 건강 앱에 지난밤 수면 기록이 있는지 확인해 주세요. ') + counts;
     $('hkPaste').hidden = false;
     return;
   }
@@ -532,6 +537,7 @@ async function importHealth(text) {
   $('hkMsg').textContent = done.length
     ? `${done.map(x => dayLabel(x.night.startedAt)).join(', ')} 기록에 건강 데이터를 붙였습니다.` + (missed.length ? ` 녹음 기록이 없는 밤 ${missed.length}개는 건너뛰었습니다.` : '')
     : '건강 데이터와 시간이 겹치는 녹음 기록이 없습니다.';
+  $('hkMsg').textContent += ' ' + counts;
   $('hkPaste').hidden = true;
   renderList();
 }

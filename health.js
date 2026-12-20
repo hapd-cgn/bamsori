@@ -6,8 +6,12 @@
 const STAGES = ['deep', 'rem', 'core', 'awake', 'asleep', 'inbed']; // 앞쪽이 우선
 export const STAGE_LABEL = { deep: '깊은 수면', rem: '렘수면', core: '코어 수면', awake: '깸', asleep: '수면', inbed: '침대에 있음' };
 
+// 단축어가 단계를 숫자로 줄 때(애플 건강 내부 값)
+const STAGE_NUM = { 0: 'inbed', 1: 'asleep', 2: 'awake', 3: 'core', 4: 'deep', 5: 'rem' };
+
 function stageOf(v) {
-  const s = String(v).toLowerCase();
+  const s = String(v).trim().toLowerCase();
+  if (/^\d$/.test(s)) return STAGE_NUM[s] || null;
   if (/깸|깨어|awake/.test(s)) return 'awake';
   if (/rem|렘/.test(s)) return 'rem';
   if (/깊은|deep/.test(s)) return 'deep';
