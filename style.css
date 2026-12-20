@@ -143,3 +143,5 @@ button:focus-visible,a:focus-visible,select:focus-visible,.chip:focus-visible{ou
 .hkbox ol{padding-left:1.3em;margin:6px 0}
 .hkbox li{margin:6px 0}
 .hkbox code{background:var(--bg);padding:1px 6px;border-radius:6px;font-size:14px}
+.ecg{list-style:none;padding:0;margin:4px 0}
+.ecg li{padding:8px 0;border-bottom:1px solid var(--line)}

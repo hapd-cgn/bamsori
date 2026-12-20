@@ -41,7 +41,7 @@ function parseDate(v) {
 }
 
 export function parseHealth(text) {
-  const d = { S: [], O: [], R: [], H: [], B: [] };
+  const d = { S: [], O: [], R: [], H: [], B: [], W: [], X: [], L: [], K: [], Z: [], V: [], E: [] };
   for (const line of String(text || '').split(/\r?\n/)) {
     const p = line.split('|').map(x => x.trim());
     if (p.length < 3) continue;
@@ -53,6 +53,8 @@ export function parseHealth(text) {
     if (k === 'S') {
       const st = stageOf(p[1]);
       if (st && e > s) d.S.push([s, e, st]);
+    } else if (k === 'E') {
+      d.E.push([s, e, p[1].slice(0, 60)]); // 심전도: 애플워치 판정 글자 그대로
     } else {
       let v = num(p[1]);
       if (v === null) continue;
@@ -129,4 +131,46 @@ export function matchNights(d, nights) {
     else missed.push(c);
   }
   return { done, missed };
+}
+
+// ---------- 낮 동안의 데이터(하루 단위) ----------
+// W 걸음 수, X 운동 시간(분), L 일광 노출(분): 하루 합계
+// Z 안정 시 심박수, V 심박 변이(ms): 하루 평균 / K 체중(kg): 그날 마지막 값 / E 심전도: 그날 기록 목록
+const DAY_SUM = { W: 'steps', X: 'exMin', L: 'daylight' };
+const DAY_AVG = { Z: 'rhr', V: 'hrv' };
+const pad = n => String(n).padStart(2, '0');
+export const dayKey = ms => { const d = new Date(ms); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+// 새벽에 시작한 기록도 전날 밤으로 본다
+export const nightDay = n => dayKey(n.startedAt - 6 * 3600e3);
+
+export function dailyMetrics(d) {
+  const days = {};
+  const get = k => (days[k] ??= {});
+  for (const [c, name] of Object.entries(DAY_SUM)) for (const [s, , v] of d[c]) { const o = get(dayKey(s)); o[name] = (o[name] || 0) + v; }
+  for (const [c, name] of Object.entries(DAY_AVG)) {
+    const acc = {};
+    for (const [s, , v] of d[c]) { const a = (acc[dayKey(s)] ??= [0, 0]); a[0] += v; a[1]++; }
+    for (const [k, [sum, n]] of Object.entries(acc)) get(k)[name] = sum / n;
+  }
+  for (const [s, , v] of d.K.slice().sort((a, b) => a[0] - b[0])) get(dayKey(s)).weight = v;
+  for (const [s, , t] of d.E) (get(dayKey(s)).ecg ??= []).push([s, t]);
+  for (const o of Object.values(days)) {
+    if (o.steps != null) o.steps = Math.round(o.steps);
+    if (o.exMin != null) o.exMin = Math.round(o.exMin);
+    if (o.daylight != null) o.daylight = Math.round(o.daylight);
+    if (o.rhr != null) o.rhr = Math.round(o.rhr);
+    if (o.hrv != null) o.hrv = Math.round(o.hrv * 10) / 10;
+    if (o.weight != null) o.weight = Math.round(o.weight * 10) / 10;
+  }
+  return days;
+}
+
+// 이미 붙은 값과 합친다(심전도는 같은 시각을 두 번 넣지 않는다)
+export function mergeDay(old = {}, add) {
+  const out = { ...old, ...add };
+  if (old.ecg || add.ecg) {
+    const m = new Map([...(old.ecg || []), ...(add.ecg || [])].map(x => [x[0], x]));
+    out.ecg = [...m.values()].sort((a, b) => a[0] - b[0]);
+  }
+  return out;
 }

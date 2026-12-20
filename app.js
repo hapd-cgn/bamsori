@@ -1,7 +1,7 @@
 import { SENS, BUCKET, summarize } from './detector.js';
 import { Recorder, wav } from './recorder.js';
 import * as cloud from './sync.js';
-import { parseHealth, matchNights, STAGE_LABEL } from './health.js';
+import { parseHealth, matchNights, STAGE_LABEL, dailyMetrics, nightDay, mergeDay } from './health.js';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -327,6 +327,7 @@ async function renderNight(id) {
     <div class="keys"><span style="--k:#3a3f6b">기타 소리</span><span style="--k:${COLORS[1]}">조용한 코골이</span><span style="--k:${COLORS[2]}">큰 코골이</span><span style="--k:${COLORS[3]}">매우 큰 코골이</span><span style="--k:var(--apnea)">호흡 멈춤 의심</span></div>
 
     ${healthHtml(n)}
+    ${dayHtml(n)}
 
     <h3>녹음 다시 듣기 <span class="muted">(${n.clips.length})</span></h3>
     ${n.clips.length ? `<ul class="clips">${n.clips.slice().sort((a, b) => a.t - b.t).map(c => `
@@ -405,6 +406,26 @@ async function renderNight(id) {
 const STAGE_COLOR = { awake: '#f1f1fb', rem: '#5cd6c8', core: '#8f9bff', asleep: '#8f9bff', deep: '#5a4fd1' };
 const STAGE_ROW = { awake: 0, rem: 1, core: 2, asleep: 2, deep: 3 };
 const mm = m => (m >= 60 ? `${Math.floor(m / 60)}시간 ${m % 60}분` : `${m}분`);
+
+const DAY_ITEMS = [
+  ['steps', '걸음 수', v => v.toLocaleString('ko-KR') + '보'],
+  ['exMin', '운동 시간', v => v + '분'],
+  ['daylight', '일광 노출', v => v + '분'],
+  ['rhr', '안정 시 심박수', v => v + '회/분'],
+  ['hrv', '심박 변이(HRV)', v => v + 'ms'],
+  ['weight', '체중', v => v + 'kg'],
+];
+
+function dayHtml(n) {
+  const d = n.day;
+  if (!d) return '';
+  const items = DAY_ITEMS.filter(([k]) => d[k] != null).map(([k, l, f]) => `<div><b>${esc(f(d[k]))}</b><span>${l}</span></div>`).join('');
+  const ecg = (d.ecg || []).map(([t, c]) => `<li>${hm(new Date(t))} · ${esc(c)}</li>`).join('');
+  return `
+    <h3>그날 낮</h3>
+    ${items ? `<div class="facts">${items}</div>` : ''}
+    ${ecg ? `<p class="muted" style="margin-top:12px">심전도 기록 (애플워치 판정 그대로)</p><ul class="ecg">${ecg}</ul>` : ''}`;
+}
 
 function healthHtml(n) {
   const h = n.health;
@@ -524,21 +545,37 @@ async function importHealth(text) {
   const d = parseHealth(text);
   const lines = String(text || '').split(/\r?\n/).filter(l => l.trim());
   const sLine = lines.find(l => /^\s*S\s*\|/i.test(l));
-  const counts = `읽은 줄: 수면 ${d.S.length}, 혈중 산소 ${d.O.length}, 호흡수 ${d.R.length}, 심박수 ${d.H.length}, 호흡 방해 ${d.B.length} (전체 ${lines.length}줄)`;
-  if (!d.S.length) {
-    $('hkMsg').textContent = (sLine
-      ? `수면 줄은 있지만 읽지 못했습니다. 예: "${sLine.slice(0, 80)}" `
-      : '수면 데이터(S로 시작하는 줄)가 없습니다. 건강 앱에 지난밤 수면 기록이 있는지 확인해 주세요. ') + counts;
-    $('hkPaste').hidden = false;
-    return;
+  const counts = `읽은 줄: 수면 ${d.S.length}, 혈중 산소 ${d.O.length}, 호흡수 ${d.R.length}, 심박수 ${d.H.length}, 호흡 방해 ${d.B.length}, `
+    + `걸음 ${d.W.length}, 운동 ${d.X.length}, 일광 ${d.L.length}, 체중 ${d.K.length}, 안정 시 심박 ${d.Z.length}, 심박 변이 ${d.V.length}, 심전도 ${d.E.length} (전체 ${lines.length}줄)`;
+  const nights = await visible();
+  const msg = [];
+  const changed = new Set();
+
+  // 수면 데이터: 시간이 겹치는 밤에 붙인다
+  if (d.S.length) {
+    const { done, missed } = matchNights(d, nights);
+    for (const { night, health } of done) { night.health = health; changed.add(night); }
+    msg.push(done.length
+      ? `${done.map(x => dayLabel(x.night.startedAt)).join(', ')} 기록에 수면 데이터를 붙였습니다.` + (missed.length ? ` 녹음 기록이 없는 밤 ${missed.length}개는 건너뛰었습니다.` : '')
+      : '수면 데이터와 시간이 겹치는 녹음 기록이 없습니다.');
+  } else if (sLine) msg.push(`수면 줄은 있지만 읽지 못했습니다. 예: "${sLine.slice(0, 80)}"`);
+  else msg.push('수면 데이터(S로 시작하는 줄)는 없습니다.');
+
+  // 낮 데이터: 같은 날 밤 기록에 붙인다
+  const days = dailyMetrics(d);
+  let dayHits = 0;
+  if (Object.keys(days).length) {
+    for (const n of nights) {
+      const add = days[nightDay(n)];
+      if (add) { n.day = mergeDay(n.day, add); dayHits++; changed.add(n); }
+    }
+    msg.push(dayHits ? `밤 기록 ${dayHits}개에 그날 낮 데이터를 붙였습니다.` : '낮 데이터와 같은 날짜의 녹음 기록이 없습니다.');
   }
-  const { done, missed } = matchNights(d, await visible());
-  for (const { night, health } of done) { night.health = health; await touch(night); }
-  $('hkMsg').textContent = done.length
-    ? `${done.map(x => dayLabel(x.night.startedAt)).join(', ')} 기록에 건강 데이터를 붙였습니다.` + (missed.length ? ` 녹음 기록이 없는 밤 ${missed.length}개는 건너뛰었습니다.` : '')
-    : '건강 데이터와 시간이 겹치는 녹음 기록이 없습니다.';
-  $('hkMsg').textContent += ' ' + counts;
-  $('hkPaste').hidden = true;
+
+  for (const n of changed) await touch(n);
+
+  $('hkMsg').textContent = msg.join(' ') + ' ' + counts;
+  $('hkPaste').hidden = changed.size > 0;
   renderList();
 }
 $('hkBtn').addEventListener('click', async () => {
@@ -552,6 +589,31 @@ $('hkGo').addEventListener('click', () => importHealth($('hkText').value));
 
 /* ---------- 추이 ---------- */
 const avg = a => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : null);
+
+// 낮 데이터 값이 그 사람의 중간값 이상인 밤과 미만인 밤의 코골이 점수를 비교한다
+function dayCompare(rows) {
+  const out = DAY_ITEMS.map(([k, l, f]) => {
+    const has = rows.filter(r => r.n.day?.[k] != null);
+    if (has.length < 4) return null;
+    const vals = has.map(r => r.n.day[k]).sort((a, b) => a - b);
+    const mid = vals[Math.floor(vals.length / 2)];
+    const hi = has.filter(r => r.n.day[k] >= mid), lo = has.filter(r => r.n.day[k] < mid);
+    if (!hi.length || !lo.length) return null;
+    const a = avg(hi.map(r => r.s.score)), b = avg(lo.map(r => r.s.score));
+    return { l, mid: f(Math.round(mid * 10) / 10), a, b, d: a - b, nh: hi.length, nl: lo.length };
+  }).filter(Boolean);
+  const body = out.length
+    ? `<div class="scroll"><table class="ftable"><thead><tr><th>항목</th><th>기준</th><th>이상인 날</th><th>미만인 날</th><th>차이</th></tr></thead><tbody>
+      ${out.map(f => `<tr${f.nh < 3 || f.nl < 3 ? ' class="muted"' : ''}><td>${f.l}</td><td>${esc(f.mid)}</td><td>${f.a.toFixed(0)} <small>(${f.nh})</small></td><td>${f.b.toFixed(0)} <small>(${f.nl})</small></td>
+        <td class="${f.d > 0 ? 'up' : 'down'}">${f.d > 0 ? '+' : ''}${f.d.toFixed(0)}</td></tr>`).join('')}
+      </tbody></table></div>`
+    : '<p class="muted">낮 데이터가 붙은 밤이 4개 이상 모이면 여기에 비교가 나타납니다. 기록 탭에서 애플 건강 데이터를 가져오세요.</p>';
+  return `<div class="card">
+      <h3>낮 활동과 코골이 점수</h3>
+      <p class="muted">양압기를 쓰지 않은 밤끼리, 각 항목이 내 중간값(기준) 이상이었던 날과 미만이었던 날을 비교했습니다. 함께 나타난 경향일 뿐 원인을 뜻하지는 않습니다.</p>
+      ${body}
+    </div>`;
+}
 
 async function renderTrends() {
   const box = $('v-trends');
@@ -595,6 +657,7 @@ async function renderTrends() {
         <td class="${f.d > 0 ? 'up' : 'down'}">${f.d > 0 ? '+' : ''}${f.d.toFixed(0)}</td></tr>`).join('')}
       </tbody></table></div>` : '<p class="muted">요인을 체크한 밤과 체크하지 않은 밤이 모두 있어야 비교할 수 있습니다.</p>'}
     </div>
+    ${dayCompare(base)}
     <p class="muted">코골이 점수는 이 앱의 자체 지표입니다. 시간당 코골이 분을 강도(조용함 1, 큼 2, 매우 큼 3)로 곱해 더한 값이며, 휴대폰과 놓는 위치가 같아야 밤끼리 비교할 수 있습니다.</p>
   `;
 }
@@ -786,13 +849,14 @@ async function showStorage() {
 
 $('expCsv').addEventListener('click', async () => {
   const ns = await visible();
-  const head = ['날짜', '시작', '끝', '분석 시간(시간)', '코골이 점수', '코골이(분)', '코골이 비율(%)', '조용함(분)', '큼(분)', '매우 큼(분)', '호흡 멈춤 의심(회)', '시간당 멈춤 의심', '가장 긴 멈춤(초)', ...FACTORS.map(f => f[1]), '아침 컨디션', '메모', '실제 수면(분)', '깊은 수면(분)', '렘수면(분)', '혈중 산소 평균(%)', '혈중 산소 최저(%)', '호흡수', '수면 중 심박', '호흡 방해'];
+  const head = ['날짜', '시작', '끝', '분석 시간(시간)', '코골이 점수', '코골이(분)', '코골이 비율(%)', '조용함(분)', '큼(분)', '매우 큼(분)', '호흡 멈춤 의심(회)', '시간당 멈춤 의심', '가장 긴 멈춤(초)', ...FACTORS.map(f => f[1]), '아침 컨디션', '메모', '실제 수면(분)', '깊은 수면(분)', '렘수면(분)', '혈중 산소 평균(%)', '혈중 산소 최저(%)', '호흡수', '수면 중 심박', '호흡 방해', '걸음 수', '운동(분)', '일광 노출(분)', '안정 시 심박', '심박 변이(ms)', '체중(kg)', '심전도'];
   const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
   const lines = ns.map(n => {
     const s = summarize(n), a = new Date(n.startedAt), b = new Date(n.endedAt);
     return [a.toLocaleDateString('sv'), hm(a), hm(b), s.hrs.toFixed(2), s.score, s.snoreMin, s.pct.toFixed(0), s.q, s.l, s.e, s.ap, s.apH.toFixed(1), Math.round(s.apMax),
       ...FACTORS.map(([k]) => (n.factors?.[k] ? 'O' : '')), n.morning ? MOODS[n.morning - 1] : '', n.note,
-      ...(n.health ? [n.health.asleep, n.health.deep, n.health.rem, n.health.spo2?.avg, n.health.spo2?.min, n.health.resp, n.health.hr?.avg, n.health.bd] : ['', '', '', '', '', '', '', ''])].map(q).join(',');
+      ...(n.health ? [n.health.asleep, n.health.deep, n.health.rem, n.health.spo2?.avg, n.health.spo2?.min, n.health.resp, n.health.hr?.avg, n.health.bd] : ['', '', '', '', '', '', '', '']),
+      n.day?.steps, n.day?.exMin, n.day?.daylight, n.day?.rhr, n.day?.hrv, n.day?.weight, (n.day?.ecg || []).map(x => x[1]).join(' / ')].map(q).join(',');
   });
   download(`bamsori-${new Date().toLocaleDateString('sv')}.csv`, '\ufeff' + [head.map(q).join(','), ...lines].join('\n'), 'text/csv');
 });
